@@ -58,12 +58,18 @@ def cargar_voz():
 
 @st.cache_resource
 def cargar_cliente(api_key):
-    return genai.Client(api_key=api_key)
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=20_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
 
 
 MODELOS_GEMINI = [
-    ("gemini-4-hydrogen", "low"),
     ("gemini-3.8-flash", "low"),
+    ("gemini-4-hydrogen", "low"),
     ("gemini-3.6-flash", "low"),
 ]
 
@@ -113,7 +119,6 @@ def traducir_a_mandinka(cliente, texto_es):
     )
     texto_mnk, modelo_usado = llamar_gemini(cliente, instruccion)
 
-    # Si aun así se coló bambara, reintentar una vez corrigiéndolo
     if es_bambara(texto_mnk):
         instruccion_correccion = (
             instruccion
@@ -127,7 +132,7 @@ def traducir_a_mandinka(cliente, texto_es):
 
 def traducir_de_vuelta_a_es(cliente, texto_mnk):
     instruccion = (
-        "Traduce esta frase en mandinka de Gambia/Senegal de vuelta al español (castellano) "
+        "Traduce esta frase en mandinka de Senegal/Gambia de vuelta al español (castellano) "
         "de la forma más literal y fiel posible a lo que pone el texto, sin inventar nada. "
         "Devuelve SOLO la frase en español.\n\n"
         f"Texto en mandinka: {texto_mnk}"
