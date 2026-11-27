@@ -40,6 +40,8 @@ if "audio_bytes" not in st.session_state:
     st.session_state.audio_bytes = None
 if "texto_mnk" not in st.session_state:
     st.session_state.texto_mnk = ""
+if "texto_vuelta" not in st.session_state:
+    st.session_state.texto_vuelta = ""
 
 
 @st.cache_resource(show_spinner="⏳ Preparando voz en mandinka (solo tarda unos segundos la primera vez)...")
@@ -61,22 +63,13 @@ MODELOS_GEMINI = [
 ]
 
 
-def traducir_a_mandinka(cliente, texto_es):
-    instruccion = (
-        "Eres un traductor experto de español (castellano) a mandinka "
-        "(lengua mandinka hablada en Gambia, Senegal y Guinea-Bisáu; NO bambara ni n'ko). "
-        "Traduce la siguiente frase al mandinka cotidiano, claro y natural, "
-        "usando únicamente el alfabeto latino estándar del mandinka. "
-        "Devuelve SOLO la traducción en mandinka, sin comillas, sin paréntesis "
-        "y sin ninguna explicación adicional.\n\n"
-        f"Frase en español: {texto_es}"
-    )
+def llamar_gemini(cliente, prompt):
     ultimo_error = ""
     for nombre_modelo, nivel in MODELOS_GEMINI:
         try:
             resp = cliente.models.generate_content(
                 model=nombre_modelo,
-                contents=instruccion,
+                contents=prompt,
                 config=types.GenerateContentConfig(
                     thinking_config=types.ThinkingConfig(thinking_level=nivel)
                 ),
@@ -86,7 +79,36 @@ def traducir_a_mandinka(cliente, texto_es):
         except Exception as e:
             ultimo_error = str(e)
             continue
-    raise RuntimeError(f"No se pudo traducir: {ultimo_error}")
+    raise RuntimeError(f"No se pudo completar la traducción: {ultimo_error}")
+
+
+def traducir_a_mandinka(cliente, texto_es):
+    instruccion = (
+        "Eres un traductor experto de español (castellano) a mandinka "
+        "(lengua mandinka hablada en Gambia, Senegal y Guinea-Bisáu; NO bambara ni n'ko). "
+        "Antes de traducir, corrige mentalmente cualquier errata, falta de ortografía "
+        "o frase confusa del texto original en español y simplifícala a un lenguaje claro, "
+        "directo y sencillo (sin mostrar ese paso). "
+        "Después traduce esa idea al mandinka cotidiano y natural usando únicamente el alfabeto latino estándar del mandinka. "
+        "Devuelve SOLO la traducción final en mandinka, sin comillas, sin paréntesis "
+        "y sin ninguna explicación adicional.\n\n"
+        f"Texto original en español: {texto_es}"
+    )
+    return llamar_gemini(cliente, instruccion)
+
+
+def traducir_de_vuelta_a_es(cliente, texto_mnk):
+    instruccion = (
+        "Traduce esta frase en mandinka (Gambia/Senegal) de vuelta al español (castellano) "
+        "de la forma más literal y fiel posible a lo que realmente pone el texto en mandinka, "
+        "sin adornar ni inventar nada que no esté ahí. "
+        "Devuelve SOLO la frase en español.\n\n"
+        f"Texto en mandinka: {texto_mnk}"
+    )
+    try:
+        return llamar_gemini(cliente, instruccion)
+    except Exception:
+        return "No se pudo realizar la comprobación inversa en este momento."
 
 
 def generar_wav_bytes(modelo, lector, texto_mnk):
@@ -109,6 +131,7 @@ def limpiar_todo():
     st.session_state.texto_es = ""
     st.session_state.audio_bytes = None
     st.session_state.texto_mnk = ""
+    st.session_state.texto_vuelta = ""
 
 
 modelo_voz, lector_voz = cargar_voz()
@@ -136,6 +159,7 @@ if pulsar_traducir:
             try:
                 texto_mnk = traducir_a_mandinka(cliente, texto)
                 st.session_state.texto_mnk = texto_mnk
+                st.session_state.texto_vuelta = traducir_de_vuelta_a_es(cliente, texto_mnk)
                 st.session_state.audio_bytes = generar_wav_bytes(
                     modelo_voz, lector_voz, texto_mnk
                 )
@@ -145,7 +169,10 @@ if pulsar_traducir:
 if st.session_state.audio_bytes:
     st.audio(st.session_state.audio_bytes, format="audio/wav", autoplay=True)
     st.info("👆 Si en el móvil no suena solo, pulsa el botón ▶️ de arriba.")
-    with st.expander("📝 Ver texto generado en mandinka"):
+    with st.expander("🔍 Comprobar qué ha traducido (español y mandinka)"):
+        st.markdown("**Sentido aproximado al volver al castellano:**")
+        st.write(st.session_state.texto_vuelta)
+        st.markdown("**Texto generado en mandinka:**")
         st.write(st.session_state.texto_mnk)
 
 st.button("🗑️  BORRAR", width="stretch", on_click=limpiar_todo)
