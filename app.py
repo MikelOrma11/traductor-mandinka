@@ -1,4 +1,6 @@
 import io
+import re
+import time
 import wave
 import numpy as np
 import torch
@@ -17,8 +19,8 @@ st.markdown(
     """
     <style>
     div.stButton > button {
-        min-height: 4.2rem;
-        font-size: 1.25rem !important;
+        min-height: 4rem;
+        font-size: 1.2rem !important;
         font-weight: 700 !important;
         border-radius: 14px !important;
     }
@@ -34,17 +36,20 @@ if "GEMINI_API_KEY" not in st.secrets:
     st.error("⚠️ Falta configurar GEMINI_API_KEY en Secrets de Streamlit.")
     st.stop()
 
-if "texto_es" not in st.session_state:
-    st.session_state.texto_es = ""
-if "audio_bytes" not in st.session_state:
-    st.session_state.audio_bytes = None
-if "texto_mnk" not in st.session_state:
-    st.session_state.texto_mnk = ""
-if "texto_vuelta" not in st.session_state:
-    st.session_state.texto_vuelta = ""
+for clave, valor in {
+    "texto_es": "",
+    "audio_bytes": None,
+    "texto_mnk": "",
+    "texto_vuelta": "",
+    "info_tiempo": "",
+    "reproducir_auto": False,
+    "aviso_idioma": "",
+}.items():
+    if clave not in st.session_state:
+        st.session_state[clave] = valor
 
 
-@st.cache_resource(show_spinner="⏳ Preparando voz en mandinka (solo tarda unos segundos la primera vez)...")
+@st.cache_resource(show_spinner="⏳ Preparando voz en mandinka (solo la primera vez)...")
 def cargar_voz():
     modelo = VitsModel.from_pretrained("facebook/mms-tts-mnk")
     lector = AutoTokenizer.from_pretrained("facebook/mms-tts-mnk")
@@ -57,10 +62,19 @@ def cargar_cliente(api_key):
 
 
 MODELOS_GEMINI = [
-    ("gemini-4-hydrogen", "medium"),
-    ("gemini-3.8-flash", "medium"),
-    ("gemini-3.5-flash-lite", "minimal"),
+    ("gemini-4-hydrogen", "low"),
+    ("gemini-3.8-flash", "low"),
+    ("gemini-3.6-flash", "low"),
 ]
+
+
+def es_bambara(texto):
+    t = texto.lower()
+    if any(c in t for c in ("ɛ", "ɔ", "ɲ")):
+        return True
+    if re.search(r"\b(bɛ|tɛ|nka|walasa|fɛn|fɛniw|kɛ)\b", t):
+        return True
+    return False
 
 
 def llamar_gemini(cliente, prompt):
@@ -75,40 +89,48 @@ def llamar_gemini(cliente, prompt):
                 ),
             )
             if resp.text:
-                return resp.text.strip()
+                return resp.text.strip(), nombre_modelo
         except Exception as e:
             ultimo_error = str(e)
             continue
-    raise RuntimeError(f"No se pudo completar la traducción: {ultimo_error}")
+    raise RuntimeError(f"Límite temporal o error de conexión: {ultimo_error}")
 
 
 def traducir_a_mandinka(cliente, texto_es):
     instruccion = (
-        "Eres un traductor experto de español (castellano) a mandinka "
-        "(lengua mandinka hablada en Gambia, Senegal y Guinea-Bisáu; NO bambara ni n'ko). "
-        "Antes de traducir, corrige mentalmente cualquier errata, falta de ortografía "
-        "o frase confusa del texto original en español y simplifícala a un lenguaje claro, "
-        "directo y sencillo (sin mostrar ese paso). "
-        "Después traduce esa idea al mandinka cotidiano y natural usando únicamente el alfabeto latino estándar del mandinka. "
-        "Devuelve SOLO la traducción final en mandinka, sin comillas, sin paréntesis "
-        "y sin ninguna explicación adicional.\n\n"
-        f"Texto original en español: {texto_es}"
+        "Eres un traductor experto de español (castellano) a MANDINKA DE GAMBIA/SENEGAL "
+        "(código ISO mnk). "
+        "REGLAS ESTRICTAS:\n"
+        "1. Antes de traducir, corrige mentalmente erratas y simplifica a frases cortas y claras.\n"
+        "2. Usa EXCLUSIVAMENTE mandinka de Gambia con el alfabeto latino estándar (a, e, i, o, u, ŋ, ñ).\n"
+        "3. PROHIBIDO usar bambara o jula: NUNCA uses las letras ɛ, ɔ, ɲ ni palabras como bɛ, tɛ, nka, walasa, fɛn, kɛ. "
+        "En mandinka se dice 'be', 'te', 'bari', 'jankoo', 'feni', 'ke'.\n"
+        "4. Devuelve SOLO la traducción en mandinka, sin comillas ni explicaciones.\n\n"
+        f"Texto en español: {texto_es}"
     )
-    return llamar_gemini(cliente, instruccion)
+    texto_mnk, modelo_usado = llamar_gemini(cliente, instruccion)
+
+    # Si aun así se coló bambara, reintentar una vez corrigiéndolo
+    if es_bambara(texto_mnk):
+        instruccion_correccion = (
+            instruccion
+            + "\n\nATENCIÓN: Tu intento anterior mezcló bambara (usó ɛ/ɔ/bɛ/nka). "
+            "Reescríbelo OTRA VEZ únicamente en MANDINKA DE GAMBIA (be, te, bari, jankoo)."
+        )
+        texto_mnk, modelo_usado = llamar_gemini(cliente, instruccion_correccion)
+
+    return texto_mnk, modelo_usado
 
 
 def traducir_de_vuelta_a_es(cliente, texto_mnk):
     instruccion = (
-        "Traduce esta frase en mandinka (Gambia/Senegal) de vuelta al español (castellano) "
-        "de la forma más literal y fiel posible a lo que realmente pone el texto en mandinka, "
-        "sin adornar ni inventar nada que no esté ahí. "
+        "Traduce esta frase en mandinka de Gambia/Senegal de vuelta al español (castellano) "
+        "de la forma más literal y fiel posible a lo que pone el texto, sin inventar nada. "
         "Devuelve SOLO la frase en español.\n\n"
         f"Texto en mandinka: {texto_mnk}"
     )
-    try:
-        return llamar_gemini(cliente, instruccion)
-    except Exception:
-        return "No se pudo realizar la comprobación inversa en este momento."
+    texto_es, _ = llamar_gemini(cliente, instruccion)
+    return texto_es
 
 
 def generar_wav_bytes(modelo, lector, texto_mnk):
@@ -132,19 +154,22 @@ def limpiar_todo():
     st.session_state.audio_bytes = None
     st.session_state.texto_mnk = ""
     st.session_state.texto_vuelta = ""
+    st.session_state.info_tiempo = ""
+    st.session_state.reproducir_auto = False
+    st.session_state.aviso_idioma = ""
 
 
 modelo_voz, lector_voz = cargar_voz()
 cliente = cargar_cliente(st.secrets["GEMINI_API_KEY"])
 
 st.markdown("## 🗣️ Castellano → Mandinka")
-st.caption("Pega o escribe el texto en castellano y pulsa el botón grande para escucharlo en mandinka.")
+st.caption("Usa frases cortas (1 o 2 frases cada vez) para que traduzca mejor y hable más rápido.")
 
 st.text_area(
     "Texto en castellano",
     key="texto_es",
     height=130,
-    placeholder="Escribe o pega aquí la frase en castellano...",
+    placeholder="Escribe o pega aquí 1 o 2 frases en castellano...",
     label_visibility="collapsed",
 )
 
@@ -155,24 +180,63 @@ if pulsar_traducir:
     if not texto:
         st.warning("✍️ Escribe o pega primero un texto en castellano.")
     else:
+        st.session_state.texto_vuelta = ""
+        st.session_state.aviso_idioma = ""
         with st.spinner("Traduciendo y preparando la voz..."):
             try:
-                texto_mnk = traducir_a_mandinka(cliente, texto)
+                t0 = time.time()
+                texto_mnk, modelo_usado = traducir_a_mandinka(cliente, texto)
+                t_trad = time.time() - t0
+
+                if es_bambara(texto_mnk):
+                    st.session_state.aviso_idioma = (
+                        "⚠️ Se ha mezclado algo de bambara. Prueba a dividir el texto en frases más cortas."
+                    )
+
+                t1 = time.time()
+                audio_wav = generar_wav_bytes(modelo_voz, lector_voz, texto_mnk)
+                t_voz = time.time() - t1
+
                 st.session_state.texto_mnk = texto_mnk
-                st.session_state.texto_vuelta = traducir_de_vuelta_a_es(cliente, texto_mnk)
-                st.session_state.audio_bytes = generar_wav_bytes(
-                    modelo_voz, lector_voz, texto_mnk
+                st.session_state.audio_bytes = audio_wav
+                st.session_state.reproducir_auto = True
+                st.session_state.info_tiempo = (
+                    f"⏱️ Traductor ({modelo_usado}): {t_trad:.1f} s | Voz: {t_voz:.1f} s | Total: {t_trad + t_voz:.1f} s"
                 )
             except Exception as e:
                 st.error(f"Ha ocurrido un error: {e}")
 
 if st.session_state.audio_bytes:
-    st.audio(st.session_state.audio_bytes, format="audio/wav", autoplay=True)
+    if st.session_state.aviso_idioma:
+        st.warning(st.session_state.aviso_idioma)
+
+    st.audio(
+        st.session_state.audio_bytes,
+        format="audio/wav",
+        autoplay=st.session_state.reproducir_auto,
+    )
+    st.session_state.reproducir_auto = False
+
     st.info("👆 Si en el móvil no suena solo, pulsa el botón ▶️ de arriba.")
-    with st.expander("🔍 Comprobar qué ha traducido (español y mandinka)"):
-        st.markdown("**Sentido aproximado al volver al castellano:**")
-        st.write(st.session_state.texto_vuelta)
+
+    if st.session_state.info_tiempo:
+        st.caption(st.session_state.info_tiempo)
+
+    with st.expander("🔍 Comprobar qué ha traducido (para quien escribe)"):
         st.markdown("**Texto generado en mandinka:**")
         st.write(st.session_state.texto_mnk)
+
+        if st.button("🔄 Comprobar sentido en castellano", width="stretch"):
+            with st.spinner("Comprobando..."):
+                try:
+                    st.session_state.texto_vuelta = traducir_de_vuelta_a_es(
+                        cliente, st.session_state.texto_mnk
+                    )
+                except Exception as e:
+                    st.error(f"No se pudo comprobar: {e}")
+
+        if st.session_state.texto_vuelta:
+            st.markdown("**Sentido aproximado al volver al castellano:**")
+            st.write(st.session_state.texto_vuelta)
 
 st.button("🗑️  BORRAR", width="stretch", on_click=limpiar_todo)
