@@ -61,16 +61,17 @@ def cargar_cliente(api_key):
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
-            timeout=20_000,
+            timeout=8_000,
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
 
 
 MODELOS_GEMINI = [
-    ("gemini-3.8-flash", "low"),
-    ("gemini-4-hydrogen", "low"),
     ("gemini-3.6-flash", "low"),
+    ("gemini-3.7-flash", "low"),
+    ("gemini-4-hydrogen", "low"),
+    ("gemini-3.8-flash", "low"),
 ]
 
 
