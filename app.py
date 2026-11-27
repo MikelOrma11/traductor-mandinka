@@ -98,11 +98,14 @@ def llamar_gemini(cliente, prompt):
 
 def traducir_a_mandinka(cliente, texto_es):
     instruccion = (
-        "Eres un traductor experto de español (castellano) a MANDINKA DE GAMBIA/SENEGAL "
-        "(código ISO mnk). "
+        "Eres un traductor experto de español (castellano) a MANDINKA DE SENEGAL "
+        "(región de Casamance: Sédhiou, Ziguinchor, Kolda; código ISO mnk). "
         "REGLAS ESTRICTAS:\n"
         "1. Antes de traducir, corrige mentalmente erratas y simplifica a frases cortas y claras.\n"
-        "2. Usa EXCLUSIVAMENTE mandinka de Gambia con el alfabeto latino estándar (a, e, i, o, u, ŋ, ñ).\n"
+        "2. Usa EXCLUSIVAMENTE mandinka de Senegal (Casamance). Si hacen falta palabras modernas "
+        "adaptadas, prefiere las habituales en Senegal (influencia francesa) frente a las inglesas, "
+        "PERO escríbelas siempre con la ortografía fonética del mandinka (solo a, e, i, o, u, ŋ, ñ; "
+        "sin tildes francesas como é/è/à ni letras mudas para que se lea bien en voz alta).\n"
         "3. PROHIBIDO usar bambara o jula: NUNCA uses las letras ɛ, ɔ, ɲ ni palabras como bɛ, tɛ, nka, walasa, fɛn, kɛ. "
         "En mandinka se dice 'be', 'te', 'bari', 'jankoo', 'feni', 'ke'.\n"
         "4. Devuelve SOLO la traducción en mandinka, sin comillas ni explicaciones.\n\n"
@@ -115,7 +118,7 @@ def traducir_a_mandinka(cliente, texto_es):
         instruccion_correccion = (
             instruccion
             + "\n\nATENCIÓN: Tu intento anterior mezcló bambara (usó ɛ/ɔ/bɛ/nka). "
-            "Reescríbelo OTRA VEZ únicamente en MANDINKA DE GAMBIA (be, te, bari, jankoo)."
+            "Reescríbelo OTRA VEZ únicamente en MANDINKA DE SENEGAL / CASAMANCE (be, te, bari, jankoo)."
         )
         texto_mnk, modelo_usado = llamar_gemini(cliente, instruccion_correccion)
 
