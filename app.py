@@ -57,9 +57,9 @@ def cargar_cliente(api_key):
 
 
 MODELOS_GEMINI = [
+    ("gemini-4-hydrogen", "medium"),
+    ("gemini-3.8-flash", "medium"),
     ("gemini-3.5-flash-lite", "minimal"),
-    ("gemini-3.8-flash", "low"),
-    ("gemini-3.6-flash", "minimal"),
 ]
 
 
