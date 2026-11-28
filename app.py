@@ -1,4 +1,4 @@
-import io
+wimport io
 import re
 import time
 import wave
@@ -61,7 +61,7 @@ def cargar_cliente(api_key):
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
-            timeout=8_000,
+            timeout=11_000,
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
