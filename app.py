@@ -1,4 +1,4 @@
-wimport io
+import io
 import re
 import time
 import wave
@@ -61,7 +61,7 @@ def cargar_cliente(api_key):
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
-            timeout=11_000,
+            timeout=12_000,
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
@@ -69,7 +69,6 @@ def cargar_cliente(api_key):
 
 MODELOS_GEMINI = [
     ("gemini-3.6-flash", "low"),
-    ("gemini-3.7-flash", "low"),
     ("gemini-4-hydrogen", "low"),
     ("gemini-3.8-flash", "low"),
 ]
@@ -138,8 +137,8 @@ def traducir_de_vuelta_a_es(cliente, texto_mnk):
         "Devuelve SOLO la frase en español.\n\n"
         f"Texto en mandinka: {texto_mnk}"
     )
-    texto_es, _ = llamar_gemini(cliente, instruccion)
-    return texto_es
+    texto_es, modelo_usado = llamar_gemini(cliente, instruccion)
+    return texto_es, modelo_usado
 
 
 def generar_wav_bytes(modelo, lector, texto_mnk):
@@ -214,6 +213,8 @@ if pulsar_traducir:
                 )
             except Exception as e:
                 st.error(f"Ha ocurrido un error: {e}")
+                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                    st.info("💡 Se alcanzó el límite temporal o diario gratuito (20/día por modelo). Se reinicia a las 9:00 AM o activando pago por uso en Google AI Studio.")
 
 if st.session_state.audio_bytes:
     if st.session_state.aviso_idioma:
@@ -238,9 +239,12 @@ if st.session_state.audio_bytes:
         if st.button("🔄 Comprobar sentido en castellano", width="stretch"):
             with st.spinner("Comprobando..."):
                 try:
-                    st.session_state.texto_vuelta = traducir_de_vuelta_a_es(
+                    t0 = time.time()
+                    vuelta, mod_vuelta = traducir_de_vuelta_a_es(
                         cliente, st.session_state.texto_mnk
                     )
+                    t_comp = time.time() - t0
+                    st.session_state.texto_vuelta = f"{vuelta}\n\n_({mod_vuelta}, {t_comp:.1f} s)_"
                 except Exception as e:
                     st.error(f"No se pudo comprobar: {e}")
 
