@@ -69,6 +69,7 @@ def cargar_cliente(api_key):
 
 MODELOS_GEMINI = [
     ("gemini-3.6-flash", "low"),
+    ("gemini-3-flash-preview", "low"),
     ("gemini-4-hydrogen", "low"),
     ("gemini-3.8-flash", "low"),
 ]
@@ -84,22 +85,37 @@ def es_bambara(texto):
 
 
 def llamar_gemini(cliente, prompt):
-    ultimo_error = ""
-    for nombre_modelo, nivel in MODELOS_GEMINI:
-        try:
-            resp = cliente.models.generate_content(
-                model=nombre_modelo,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    thinking_config=types.ThinkingConfig(thinking_level=nivel)
-                ),
-            )
-            if resp.text:
-                return resp.text.strip(), nombre_modelo
-        except Exception as e:
-            ultimo_error = str(e)
-            continue
-    raise RuntimeError(f"Límite temporal o error de conexión: {ultimo_error}")
+    errores = {}
+    modelos_a_probar = list(MODELOS_GEMINI)
+    for intento in range(2):
+        siguientes_503 = []
+        for nombre_modelo, nivel in modelos_a_probar:
+            try:
+                resp = cliente.models.generate_content(
+                    model=nombre_modelo,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        thinking_config=types.ThinkingConfig(thinking_level=nivel)
+                    ),
+                )
+                if resp.text:
+                    return resp.text.strip(), nombre_modelo
+            except Exception as e:
+                msg = str(e)
+                if "503" in msg or "UNAVAILABLE" in msg:
+                    errores[nombre_modelo] = "503 saturado"
+                    siguientes_503.append((nombre_modelo, nivel))
+                elif "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+                    errores[nombre_modelo] = "429 límite cuota"
+                else:
+                    errores[nombre_modelo] = msg[:140]
+        if not siguientes_503:
+            break
+        modelos_a_probar = siguientes_503
+        if intento == 0:
+            time.sleep(2)
+    resumen = " | ".join(f"{k}: {v}" for k, v in errores.items())
+    raise RuntimeError(resumen)
 
 
 def traducir_a_mandinka(cliente, texto_es):
@@ -213,8 +229,10 @@ if pulsar_traducir:
                 )
             except Exception as e:
                 st.error(f"Ha ocurrido un error: {e}")
-                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
-                    st.info("💡 Se alcanzó el límite temporal o diario gratuito (20/día por modelo). Se reinicia a las 9:00 AM o activando pago por uso en Google AI Studio.")
+                if "503" in str(e):
+                    st.info("💡 Los servidores de Google están saturados en este momento (error 503). Prueba de nuevo en unos segundos.")
+                elif "429" in str(e):
+                    st.info("💡 Se alcanzó el límite temporal o diario gratuito (20/día por modelo). Se reinicia a las 9:00 AM.")
 
 if st.session_state.audio_bytes:
     if st.session_state.aviso_idioma:
